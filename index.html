@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>มดแดงตัวอ้วนกลม 🐜</title>
+<style>
+  body{font-family:system-ui,Segoe UI,Arial,sans-serif;display:flex;flex-direction:column;align-items:center;gap:16px;margin:32px}
+  .wrap{display:flex;flex-direction:column;align-items:center;gap:12px}
+  #ant{width:240px;height:240px;transition:transform 120ms ease}
+  #count{font-size:48px;font-weight:700}
+  .muted{opacity:.7;font-size:13px}
+  button{padding:8px 16px;border-radius:10px;border:1px solid #ddd;background:#fff;cursor:pointer}
+</style>
+</head>
+<body>
+  <h2>มดแดงตัวอ้วนกลม 🐜 คลิกให้ตัวอ้วน!</h2>
+  <div class="wrap">
+    <!-- มดแดง: วาดด้วย SVG (ท้องกลมจะสเกลตามยอดคลิก) -->
+    <svg id="ant" viewBox="0 0 200 200">
+      <!-- เงาเบา ๆ -->
+      <ellipse cx="100" cy="170" rx="48" ry="10" fill="#000" opacity=".08"></ellipse>
+      <!-- ลำตัว (หัว + อก) -->
+      <circle cx="80" cy="95" r="22" fill="#a60000"></circle>
+      <circle cx="115" cy="105" r="26" fill="#cc0000"></circle>
+      <!-- ท้อง (ส่วนที่จะอ้วนขึ้น) -->
+      <g id="belly">
+        <circle cx="145" cy="120" r="30" fill="#e00000"></circle>
+        <circle cx="145" cy="120" r="24" fill="#ff3b30" opacity=".25"></circle>
+      </g>
+      <!-- ขา/หนวด -->
+      <line x1="70" y1="85" x2="55" y2="70" stroke="#651010" stroke-width="4" stroke-linecap="round"/>
+      <line x1="70" y1="105" x2="55" y2="120" stroke="#651010" stroke-width="4" stroke-linecap="round"/>
+      <line x1="125" y1="95" x2="145" y2="85" stroke="#651010" stroke-width="4" stroke-linecap="round"/>
+      <line x1="125" y1="115" x2="145" y2="130" stroke="#651010" stroke-width="4" stroke-linecap="round"/>
+      <!-- ตา -->
+      <circle cx="72" cy="90" r="4" fill="#fff"/>
+      <circle cx="72" cy="90" r="2" fill="#000"/>
+    </svg>
+
+    <div id="count">0</div>
+    <div class="muted">รวมคลิกทั้งหมด</div>
+    <div id="me" class="muted">คลิกของคุณ: -</div>
+    <button id="resetHint" title="รีเฟรช">รีเฟรชสถิติ</button>
+    <div class="muted">นับตาม IP (เพื่อเดโม — โปรดระวังเรื่องความเป็นส่วนตัว)</div>
+  </div>
+
+<script>
+const WEB_APP_URL = "PUT_YOUR_WEB_APP_URL_HERE"; // <-- ใส่ URL จาก Apps Script
+let myIp = null;
+let lastTotal = 0;
+
+// ดึง IP ผู้ใช้
+async function getMyIp(){
+  try{
+    const r = await fetch('https://api.ipify.org?format=json');
+    const j = await r.json();
+    return j.ip;
+  }catch(e){
+    console.warn('ipify error', e);
+    return null;
+  }
+}
+
+// ดึงสถิติปัจจุบัน
+async function fetchStats(){
+  try{
+    const url = myIp ? `${WEB_APP_URL}?ip=${encodeURIComponent(myIp)}` : WEB_APP_URL;
+    const r = await fetch(url);
+    const j = await r.json();
+    if (j && j.ok){
+      updateUI(j.total || 0, j.ipCount ?? null);
+    }
+  }catch(e){ console.warn('stats error', e); }
+}
+
+// ส่งคลิก
+async function sendClick(){
+  if (!myIp) return;
+  try{
+    const r = await fetch(WEB_APP_URL, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ ip: myIp })
+    });
+    const j = await r.json();
+    if (j.ok){
+      updateUI(j.total || 0, j.ipCount ?? null, true);
+      pulseBelly(j.total || 0);
+    } else {
+      // ติด cooldown ก็อัปเดตเลขล่าสุดไปก่อน
+      updateUI(j.total || 0, j.ipCount ?? null);
+    }
+  }catch(e){ console.warn('click error', e); }
+}
+
+// อัปเดตหน้าจอ
+function updateUI(total, myCount, clicked=false){
+  const countEl = document.getElementById('count');
+  const meEl = document.getElementById('me');
+  countEl.textContent = total.toLocaleString();
+  if (myCount != null) meEl.textContent = `คลิกของคุณ: ${myCount.toLocaleString()}`;
+  if (clicked && total !== lastTotal) popAnt();
+  lastTotal = total;
+  scaleBelly(total);
+}
+
+// เอฟเฟกต์กดแล้วเด้ง
+function popAnt(){
+  const ant = document.getElementById('ant');
+  ant.style.transform = 'scale(1.06)';
+  setTimeout(()=> ant.style.transform = 'scale(1)', 120);
+}
+
+// สเกลท้องตามยอดรวม (sqrt เพื่อลดการโตเกินไป)
+function scaleBelly(total){
+  const belly = document.getElementById('belly');
+  const k = 0.015; // ตัวคูณความอ้วน
+  const scale = 1 + k * Math.sqrt(total);
+  belly.setAttribute('transform', `translate(0,0) scale(${scale})`);
+}
+
+// เอฟเฟกต์เต้นเมื่อเพิ่มยอด
+function pulseBelly(total){
+  const belly = document.getElementById('belly');
+  belly.style.transition = 'transform 80ms ease';
+  scaleBelly(total);
+  setTimeout(()=> { belly.style.transition = 'transform 120ms ease'; }, 100);
+}
+
+// เริ่มต้น
+(async function init(){
+  myIp = await getMyIp();       // ดึง IP
+  await fetchStats();           // ดึงสถิติเริ่มต้น
+  // ติ๊กที่รูปมดแดงเพื่อคลิก
+  document.getElementById('ant').addEventListener('click', sendClick);
+  document.getElementById('resetHint').addEventListener('click', fetchStats);
+  // รีเฟรชค่าทุก 2 วินาที (ให้คนอื่นคลิกแล้วเราเห็นอัปเดต)
+  setInterval(fetchStats, 2000);
+})();
+</script>
+</body>
+</html>
